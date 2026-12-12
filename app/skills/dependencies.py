@@ -250,27 +250,48 @@ def merge_aliases(vulns: list[dict]) -> list[list[dict]]:
 
 
 def build_findings(dep: Dependency, vulns: list[dict]) -> list[Finding]:
-    findings = []
+    """ONE finding per vulnerable package; every CVE is listed in its evidence.
+
+    (First version produced one finding per CVE. axios alone gave 22 rows on
+    the sample repo, which is unreadable, so we group per package.)
+    """
+    entries = []
     for group in merge_aliases(vulns):
         all_ids = sorted({v["id"] for v in group} | {a for v in group for a in v.get("aliases") or []})
         cves = [i for i in all_ids if i.startswith("CVE-")]
-        primary = cves[0] if cves else group[0]["id"]
-        rated = [vuln_severity(v) for v in group]
-        severity, source = min(rated, key=lambda r: SEVERITY_ORDER[r[0]])
-        fixed = fixed_version(group, dep)
-        summary = next((v["summary"] for v in group if v.get("summary")), "")
-        findings.append(Finding(
-            skill="dependencies", rule_id="vulnerable-dependency", severity=severity,
-            title=f"{dep.name} {dep.version} has a known vulnerability ({primary})",
-            file=dep.file, line=dep.line,
-            evidence={"package": dep.name, "installed_version": dep.version,
-                      "ecosystem": dep.ecosystem, "vuln_id": group[0]["id"], "cve": cves,
-                      "all_ids": all_ids, "fixed_version": fixed, "summary": summary[:200],
-                      "severity_source": source,
-                      "reference": f"https://osv.dev/vulnerability/{group[0]['id']}"},
-            fix=(f"Upgrade {dep.name} to {fixed} or later." if fixed else
-                 "No fixed version is listed. Check the advisory, or replace the package.")))
-    return findings
+        severity, source = min((vuln_severity(v) for v in group), key=lambda r: SEVERITY_ORDER[r[0]])
+        entries.append({
+            "vuln_id": group[0]["id"], "cve": cves, "severity": severity,
+            "severity_source": source, "fixed_version": fixed_version(group, dep),
+            "summary": next((v["summary"] for v in group if v.get("summary")), "")[:200],
+            "reference": f"https://osv.dev/vulnerability/{group[0]['id']}"})
+    if not entries:
+        return []
+    entries.sort(key=lambda e: (SEVERITY_ORDER[e["severity"]], e["vuln_id"]))
+    worst = entries[0]["severity"]
+    fixes = [(_parse(e["fixed_version"]), e["fixed_version"]) for e in entries if e["fixed_version"]]
+    recommended = max(fixes, key=lambda f: f[0])[1] if fixes else None
+    unfixed = sum(1 for e in entries if not e["fixed_version"])
+    all_cves = sorted({c for e in entries for c in e["cve"]})
+    label = entries[0]["cve"][0] if len(entries) == 1 and entries[0]["cve"] else None
+    title = (f"{dep.name} {dep.version} has a known vulnerability ({label or entries[0]['vuln_id']})"
+             if len(entries) == 1 else
+             f"{dep.name} {dep.version} has {len(entries)} known vulnerabilities (worst: {worst})")
+    if recommended:
+        fix = f"Upgrade {dep.name} to {recommended} or later."
+        if unfixed:
+            fix += f" {unfixed} issue(s) have no fixed version listed."
+    else:
+        fix = "No fixed version is listed. Check the advisories, or replace the package."
+    return [Finding(
+        skill="dependencies", rule_id="vulnerable-dependency", severity=worst, title=title,
+        file=dep.file, line=dep.line,
+        evidence={"package": dep.name, "installed_version": dep.version,
+                  "ecosystem": dep.ecosystem, "vulnerability_count": len(entries),
+                  "cve": all_cves, "fixed_version": recommended,
+                  "unknown_severity_count": sum(1 for e in entries if e["severity_source"].startswith("unknown")),
+                  "vulnerabilities": entries},
+        fix=fix)]
 
 
 def check_dependencies(root: str | Path, osv: OsvClient | None = None) -> list[Finding]:

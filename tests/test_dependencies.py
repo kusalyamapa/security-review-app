@@ -96,8 +96,23 @@ def test_records_for_same_cve_are_merged_and_highest_severity_wins(tmp_path):
     osv = FakeOsv({("flask", "0.12.2"): [
         vuln("GHSA-1", ["CVE-2020-1"], "MODERATE"), vuln("PYSEC-9", ["CVE-2020-1"], "CRITICAL"),
         vuln("GHSA-2", ["CVE-2021-2"], "LOW")]})
-    findings = check_dependencies(tmp_path, osv)
-    assert sorted(f.severity for f in findings) == ["critical", "low"]
+    [f] = check_dependencies(tmp_path, osv)  # ONE finding per package
+    assert f.severity == "critical"
+    assert f.evidence["vulnerability_count"] == 2  # the two CVE-2020-1 records became one
+    assert f.evidence["cve"] == ["CVE-2020-1", "CVE-2021-2"]
+    assert [v["severity"] for v in f.evidence["vulnerabilities"]] == ["critical", "low"]
+
+
+def test_many_vulnerabilities_give_one_finding_and_the_highest_needed_fix(tmp_path):
+    write(tmp_path, "requirements.txt", "flask==0.12.2\nrequests==2.19.1\n")
+    osv = FakeOsv({("flask", "0.12.2"): [
+        vuln("A", ["CVE-1"], "HIGH", ("0.12.3",)), vuln("B", ["CVE-2"], "LOW", ("2.2.5",)),
+        vuln("C", ["CVE-3"], "MEDIUM", ())]})
+    [f] = check_dependencies(tmp_path, osv)
+    assert f.evidence["fixed_version"] == "2.2.5"  # upgrading to this fixes everything fixable
+    assert f.evidence["vulnerability_count"] == 3
+    assert "1 issue(s) have no fixed version" in f.fix
+    assert "3 known vulnerabilities" in f.title
 
 
 def test_fixed_version_is_lowest_above_installed(tmp_path):

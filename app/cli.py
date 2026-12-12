@@ -20,8 +20,8 @@ def main(path: str) -> None:
     for f in findings:
         print(f"{f.severity.upper():8} {f.skill:12} {f.file}:{f.line}  {f.title}")
         if f.skill == "dependencies":
-            e = f.evidence
-            print(f"{'':22} fix: {f.fix}  (severity from {e['severity_source']})")
+            print(f"{'':22} fix: {f.fix}  CVEs: {', '.join(f.evidence['cve'][:3])}"
+                  f"{' ...' if len(f.evidence['cve']) > 3 else ''}")
     print(f"\n{len(findings)} findings")
 
 
