@@ -83,3 +83,24 @@ def test_skips_junk_folders_and_binary_files(tmp_path):
 def test_mask_hides_short_and_long_values():
     assert mask("abc") == "********"
     assert "bPxRfiCYEXAMPLEKEY" not in mask(AWS_SECRET)
+
+
+def test_variables_in_source_code_are_not_secrets(tmp_path):
+    # False positives found by scanning this project's own code.
+    write(tmp_path, "client.py", "client = genai.Client(api_key=api_key)\n"
+                                 "self.password = password\n"
+                                 "login(user, token=token)\n"
+                                 "headers = {'x': 1}; secret_key = settings.SECRET\n")
+    assert find_secrets(tmp_path) == []
+
+
+def test_unquoted_values_still_count_in_config_style_files(tmp_path):
+    write(tmp_path, "app.env", "DB_PASSWORD=shop_db_pass_2019\n")
+    write(tmp_path, "config.yml", "password: shop_db_pass_2019\n")
+    write(tmp_path, "run.sh", "export API_TOKEN=abcd1234efgh\n")
+    assert len(find_secrets(tmp_path)) == 3
+
+
+def test_quoted_secrets_in_code_are_still_found(tmp_path):
+    write(tmp_path, "a.py", 'password = "shop_db_pass_2019"\n')
+    assert rules(find_secrets(tmp_path)) == {"hardcoded-password"}

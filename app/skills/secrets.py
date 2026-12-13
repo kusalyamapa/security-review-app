@@ -47,7 +47,13 @@ GENERIC_RULE = re.compile(
 # Values that are clearly placeholders or references, not real secrets.
 PLACEHOLDER_HINTS = ("change", "your", "example", "xxx", "placeholder", "dummy",
                      "sample", "todo", "replace", "secret-here", "none", "null")
-REFERENCE_CHARS = set("([{$<%")  # os.environ[...], ${VAR}, <token>, getenv(...)
+REFERENCE_CHARS = set("([{$<%)")  # os.environ[...], ${VAR}, <token>, getenv(...)
+
+# In these files a real secret must be a quoted string. An UNQUOTED value such as
+# `Client(api_key=api_key)` or `self.password = password` is code, not a secret.
+# (Found by running the scanner on its own source code.)
+CODE_EXTENSIONS = {".py", ".js", ".jsx", ".ts", ".tsx", ".java", ".go", ".rb", ".php",
+                   ".cs", ".rs", ".kt", ".swift", ".c", ".cc", ".cpp", ".h"}
 
 
 def mask(value: str) -> str:
@@ -66,6 +72,7 @@ def _is_placeholder(value: str) -> bool:
 
 def scan_text(rel_path: str, text: str) -> list[Finding]:
     findings: list[Finding] = []
+    is_code = Path(rel_path).suffix.lower() in CODE_EXTENSIONS
     for lineno, line in enumerate(text.splitlines(), start=1):
         if len(line) > 2000:  # minified or generated line: skip
             continue
@@ -97,6 +104,8 @@ def scan_text(rel_path: str, text: str) -> list[Finding]:
         for m in GENERIC_RULE.finditer(line):
             grp = 1 if m.group(1) else 2
             value = m.group(grp)
+            if grp == 2 and is_code:  # unquoted value in source code = a variable, not a secret
+                continue
             if _is_placeholder(value) or overlaps(m.span(grp)):
                 continue
             add("hardcoded-password", "high", "Hard-coded password or token",
