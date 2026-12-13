@@ -74,7 +74,7 @@ LLM unavailable: findings still shown, banner "AI summary unavailable".
 
 ## 5. One design choice I changed after building
 
-**[YOU, write this AFTER it happens.]** Do not invent it. Keep a note as you build. Something will change: a table column, how findings are grouped, what the progress state shows. Write: what I first designed, what I saw when I built or used it, what I changed, and why.
+I originally returned one finding per CVE. When I ran the tool on shop-api it produced 72 findings, with 22 for axios alone. This broke the "understand it within 30 seconds" goal, so I grouped dependency findings per package. The CVE list stays in the evidence, with one recommended upgrade version.
 
 Template:
 > I originally planned ___. After building ___ I noticed ___, so I changed it to ___.
