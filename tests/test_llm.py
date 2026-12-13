@@ -73,3 +73,70 @@ def test_get_llm_needs_a_key(monkeypatch):
     assert get_llm() is None
     monkeypatch.setenv("GEMINI_API_KEY", "abc")
     assert isinstance(get_llm(), GeminiLLM)
+
+
+# ---------------------------------------------------- retries and thinking
+class CodedError(Exception):
+    def __init__(self, code):
+        super().__init__(f"error {code}")
+        self.code = code
+
+
+class FlakyModels(FakeModels):
+    """Fails with the given errors first, then answers."""
+    def __init__(self, errors, outcome):
+        super().__init__(outcome)
+        self.errors = list(errors)
+
+    def generate_content(self, model, contents, config):
+        if self.errors:
+            self.seen.append((model, contents, config))
+            raise self.errors.pop(0)
+        return super().generate_content(model, contents, config)
+
+
+GOOD = FakeResponse([Call("select_skills", {"skills": ["secrets"]})])
+
+
+def flaky_llm(errors):
+    client = FakeClient(GOOD)
+    client.models = FlakyModels(errors, GOOD)
+    return GeminiLLM("key", "m", client=client), client
+
+
+def test_one_retry_on_temporary_server_error(monkeypatch):
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    llm, client = flaky_llm([CodedError(504)])
+    assert llm.choose_skills({}) == ["secrets"]
+    assert len(client.models.seen) == 2
+
+
+def test_gives_up_after_one_retry(monkeypatch):
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    llm, client = flaky_llm([CodedError(504), CodedError(504)])
+    with pytest.raises(LLMError, match="504"):
+        llm.choose_skills({})
+    assert len(client.models.seen) == 2
+
+
+def test_no_retry_for_permanent_errors(monkeypatch):
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    llm, client = flaky_llm([CodedError(400)])
+    with pytest.raises(LLMError):
+        llm.choose_skills({})
+    assert len(client.models.seen) == 1
+
+
+def test_thinking_level_is_only_sent_when_configured():
+    llm, client = llm_with(GOOD)
+    llm.choose_skills({})
+    assert client.models.seen[0][2].thinking_config is None
+    client2 = FakeClient(GOOD)
+    GeminiLLM("k", "m", client=client2, thinking_level="minimal").choose_skills({})
+    assert client2.models.seen[0][2].thinking_config.thinking_level.value == "MINIMAL"
+
+
+def test_get_llm_reads_thinking_level_from_env(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "abc")
+    monkeypatch.setenv("GEMINI_THINKING_LEVEL", "Low")
+    assert get_llm().thinking_level == "low"

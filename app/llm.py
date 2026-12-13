@@ -10,6 +10,8 @@ Any failure raises LLMError and the agent falls back gracefully.
 """
 from __future__ import annotations
 
+import json
+import time
 from typing import Protocol
 
 from .config import get_settings
@@ -44,9 +46,15 @@ class LLM(Protocol):
     def prioritise(self, items: list[dict]) -> list[dict]: ...
 
 
+RETRY_CODES = {429, 500, 502, 503, 504}  # temporary problems worth one more try
+
+
 class GeminiLLM:
-    def __init__(self, api_key: str, model: str, client=None):
+    def __init__(self, api_key: str, model: str, client=None,
+                 thinking_level: str | None = None, timeout_ms: int = 40_000):
         self.model = model
+        self.thinking_level = thinking_level
+        self.timeout_ms = timeout_ms
         if client is None:
             from google import genai  # imported lazily so tests need no network or key
             client = genai.Client(api_key=api_key)
@@ -63,14 +71,22 @@ class GeminiLLM:
             tool_config=types.ToolConfig(function_calling_config=types.FunctionCallingConfig(
                 mode="ANY", allowed_function_names=[declaration.name])),
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
-            http_options=types.HttpOptions(timeout=30_000),
+            http_options=types.HttpOptions(timeout=self.timeout_ms),
         )
-        try:
-            response = self._client.models.generate_content(
-                model=self.model, contents=user, config=config)
-            calls = response.function_calls
-        except Exception as exc:  # noqa: BLE001 - network, quota, auth, SDK errors
-            raise LLMError(f"Gemini request failed: {type(exc).__name__}: {str(exc)[:200]}") from exc
+        if self.thinking_level:  # optional: less "thinking" = faster answers
+            config.thinking_config = types.ThinkingConfig(thinking_level=self.thinking_level)
+        calls = None
+        for attempt in (1, 2):
+            try:
+                response = self._client.models.generate_content(
+                    model=self.model, contents=user, config=config)
+                calls = response.function_calls
+                break
+            except Exception as exc:  # noqa: BLE001 - network, quota, auth, SDK errors
+                if attempt == 1 and getattr(exc, "code", None) in RETRY_CODES:
+                    time.sleep(2)
+                    continue
+                raise LLMError(f"Gemini request failed: {type(exc).__name__}: {str(exc)[:200]}") from exc
         if not calls or calls[0].name != declaration.name or not calls[0].args:
             raise LLMError("Gemini did not return the expected function call.")
         return dict(calls[0].args)
@@ -82,7 +98,6 @@ class GeminiLLM:
             description="Choose which security checks to run on this repository.",
             parameters=types.Schema(type="OBJECT", required=["skills"], properties={
                 "skills": types.Schema(type="ARRAY", items=types.Schema(type="STRING", enum=SKILL_NAMES))}))
-        import json
         args = self._call(PLAN_SYSTEM, "Inventory:\n" + json.dumps(inventory), decl)
         skills = args.get("skills")
         if not isinstance(skills, list):
@@ -91,7 +106,6 @@ class GeminiLLM:
 
     def prioritise(self, items: list[dict]) -> list[dict]:
         from google.genai import types
-        import json
         ids = [i["id"] for i in items]
         decl = types.FunctionDeclaration(
             name="report_priorities",
@@ -114,4 +128,5 @@ def get_llm() -> LLM | None:
     settings = get_settings()
     if not settings.gemini_api_key:
         return None
-    return GeminiLLM(settings.gemini_api_key, settings.gemini_model)
+    return GeminiLLM(settings.gemini_api_key, settings.gemini_model,
+                     thinking_level=settings.gemini_thinking_level or None)

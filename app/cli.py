@@ -1,28 +1,31 @@
-"""Run all skills on a folder and print the findings (no LLM, no server).
+"""Run the full agent (LLM planning + skills + summary) on a folder and print the result.
 
 Usage:  python -m app.cli path/to/repo
+No server and no database needed. Handy for trying a repo and for the README results.
 """
 import sys
+from pathlib import Path
 
-from app.skills.base import SEVERITY_ORDER
-from app.skills.config import check_config
-from app.skills.dependencies import DependencyLookupError, check_dependencies
-from app.skills.secrets import find_secrets
+from app.agent import analyse
 
 
 def main(path: str) -> None:
-    findings = find_secrets(path) + check_config(path)
-    try:
-        findings += check_dependencies(path)
-    except DependencyLookupError as exc:
-        print(f"!! dependency check FAILED: {exc}\n")
-    findings.sort(key=lambda f: (SEVERITY_ORDER[f.severity], f.file, f.line or 0))
-    for f in findings:
+    if not Path(path).is_dir():
+        sys.exit(f"Not a folder: {path}")
+    result = analyse(Path(path), on_step=lambda text: print(f"  ... {text}"))
+    print()
+    for name, err in result.skill_errors.items():
+        label = "AI unavailable" if name == "llm" else f"{name} check failed"
+        print(f"!! {label}: {err}")
+    print(f"Skills run: {', '.join(result.skills_run)}\n")
+    for f in result.findings:
         print(f"{f.severity.upper():8} {f.skill:12} {f.file}:{f.line}  {f.title}")
         if f.skill == "dependencies":
-            print(f"{'':22} fix: {f.fix}  CVEs: {', '.join(f.evidence['cve'][:3])}"
-                  f"{' ...' if len(f.evidence['cve']) > 3 else ''}")
-    print(f"\n{len(findings)} findings")
+            cves = f.evidence["cve"]
+            print(f"{'':22} fix: {f.fix}  CVEs: {', '.join(cves[:3])}{' ...' if len(cves) > 3 else ''}")
+    print(f"\n{len(result.findings)} findings")
+    print("\n=== AI summary: top things to fix first ===")
+    print(result.summary if result.summary else "(unavailable)")
 
 
 if __name__ == "__main__":

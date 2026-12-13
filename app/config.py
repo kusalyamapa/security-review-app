@@ -20,6 +20,7 @@ class Settings:
     max_files: int             # number of files inside the zip (zip-bomb guard)
     gemini_api_key: str
     gemini_model: str
+    gemini_thinking_level: str  # optional: minimal | low | medium | high ('' = model default)
 
 
 def get_settings() -> Settings:
@@ -30,5 +31,6 @@ def get_settings() -> Settings:
         max_unpacked_bytes=int(float(os.getenv("MAX_UNPACKED_MB", "100")) * mb),
         max_files=int(os.getenv("MAX_FILES", "5000")),
         gemini_api_key=os.getenv("GEMINI_API_KEY", ""),
-        gemini_model=os.getenv("GEMINI_MODEL", "gemini-3.8-flash"),
+        gemini_model=os.getenv("GEMINI_MODEL", "gemini-3.5-flash"),
+        gemini_thinking_level=os.getenv("GEMINI_THINKING_LEVEL", "").strip().lower(),
     )
