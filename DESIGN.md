@@ -1,6 +1,5 @@
 # DESIGN.md
 
-> DRAFT: edit every section into your own words before committing. Sections marked **[YOU]** need your own input.
 
 ## 1. Who the user is
 
