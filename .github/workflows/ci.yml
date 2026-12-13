@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - run: pip install -r requirements-dev.txt
+      - run: python -m pytest -q
+
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image and check that the app starts
+        run: |
+          docker build -t security-review-app .
+          docker run -d --name app -p 8000:8000 security-review-app
+          for i in $(seq 1 20); do
+            curl -fs http://127.0.0.1:8000/api/health && exit 0
+            sleep 2
+          done
+          docker logs app
+          exit 1
