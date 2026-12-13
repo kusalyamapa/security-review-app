@@ -76,5 +76,6 @@ LLM unavailable: findings still shown, banner "AI summary unavailable".
 
 I originally returned one finding per CVE. When I ran the tool on shop-api it produced 72 findings, with 22 for axios alone. This broke the "understand it within 30 seconds" goal, so I grouped dependency findings per package. The CVE list stays in the evidence, with one recommended upgrade version.
 
+I originally returned one finding per CVE. When I ran the tool on shop-api it produced 72 findings, 22 for axios alone, which broke the "understand it in 30 seconds" goal. After seeing that real output I grouped dependency findings per package, with the CVE list in the evidence and one recommended upgrade version. Shop-api now shows 17 findings.
 Template:
 > I originally planned ___. After building ___ I noticed ___, so I changed it to ___.
