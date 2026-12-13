@@ -1,2 +1,6 @@
 requests
 packaging
+fastapi
+uvicorn
+python-multipart
+python-dotenv
