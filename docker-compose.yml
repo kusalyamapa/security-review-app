@@ -1,0 +1,21 @@
+# Start everything with:  docker compose up --build
+# Then open http://localhost:8000
+#
+# The Gemini key is read from your shell or from a local .env file (never committed).
+# Without a key the app still works; only the AI summary is skipped.
+services:
+  app:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash}
+      GEMINI_THINKING_LEVEL: ${GEMINI_THINKING_LEVEL:-}
+      DATA_DIR: /data
+    volumes:
+      - scan-data:/data      # keeps the SQLite database between restarts
+    restart: unless-stopped
+
+volumes:
+  scan-data:
